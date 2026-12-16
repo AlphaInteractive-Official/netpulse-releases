@@ -1,5 +1,1 @@
-{
-  "version": "3.1.1",
-  "bundle_url": "https://raw.githubusercontent.com/AlphaInteractive-Official/netpulse-releases/main/netpulse-bundle.zip",
-  "notes": "NetPulse v3.1.1 - Header layout & Notification: ON/OFF fixes"
-}
+{"version":"4.0.0","bundle_url":"https://raw.githubusercontent.com/AlphaInteractive-Official/netpulse-releases/main/netpulse-bundle.zip","notes":"NetPulse v4.0.0 Command Grid UI + Live/Peak Speeds"}
