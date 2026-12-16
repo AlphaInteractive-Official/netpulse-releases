@@ -1,5 +1,5 @@
 {
-  "version": "2.9.0",
+  "version": "3.0.0",
   "bundle_url": "https://raw.githubusercontent.com/AlphaInteractive-Official/netpulse-releases/main/netpulse-bundle.zip",
-  "notes": "NetPulse v2.9.0 - Dedicated Logs page & 24/7 collector watchdog"
+  "notes": "NetPulse v3.0.0 - Custom Notification Panel (ONLINE/OFFLINE) & Server-Client Mode"
 }
