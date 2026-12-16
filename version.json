@@ -1,5 +1,5 @@
 {
-  "version": "3.0.1",
+  "version": "3.1.1",
   "bundle_url": "https://raw.githubusercontent.com/AlphaInteractive-Official/netpulse-releases/main/netpulse-bundle.zip",
-  "notes": "NetPulse v3.0.1 - Mobile UI fixes & Notification Panel toggle"
+  "notes": "NetPulse v3.1.1 - Header layout & Notification: ON/OFF fixes"
 }
