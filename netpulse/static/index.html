@@ -1,0 +1,1408 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetPulse — Home Wi-Fi Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1"></script>
+  <style>
+    body { background: #050505; color: #f4f4f5; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .panel { background: #0c0c0e; border: 1px solid rgba(163, 230, 53, 0.18); box-shadow: 0 0 24px rgba(132, 204, 22, 0.04); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a3e635; }
+  </style>
+</head>
+<body class="min-h-screen p-3 md:p-7 overflow-x-hidden">
+  <div class="max-w-7xl mx-auto space-y-5 overflow-x-hidden">
+    <!-- Top Bar -->
+    <header class="panel rounded-2xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <span class="text-lime-400 text-xl">⚡</span>
+          <h1 class="text-2xl font-bold tracking-tight text-white">NetPulse</h1>
+          <span id="versionBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-lime-400/15 text-lime-400 border border-lime-400/30 font-mono">v--</span>
+        </div>
+        <p class="text-xs text-zinc-400 mt-1" id="routerStatusText">Monitoring local Wi-Fi &amp; LAN devices</p>
+      </div>
+      <div class="flex flex-col gap-2 text-xs w-full sm:w-auto">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="tabDashboard" onclick="switchMainTab('dashboard')" class="px-3.5 py-1.5 rounded-xl bg-lime-400 text-black font-semibold">Dashboard</button>
+          <button id="tabAirtel" onclick="switchMainTab('airtel')" class="px-3.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-lime-400/50 font-semibold">Airtel (192.168.1.1)</button>
+          <button id="tabLogs" onclick="switchMainTab('logs')" class="px-3.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-lime-400/50 font-semibold">Logs</button>
+          <button id="notifToggleBtn" onclick="toggleNotifPanel()" class="px-3.5 py-1.5 rounded-xl bg-zinc-950 border border-lime-400/50 text-lime-400 font-semibold">Notification: ON</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800">
+            Ping: <span id="latencyVal" class="font-semibold text-lime-400">-- ms</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center gap-2">
+            <span id="liveDot" class="w-2 h-2 rounded-full bg-lime-400 animate-pulse"></span>
+            <span id="liveLabel" class="text-lime-400 font-semibold">Live</span>
+          </div>
+          <div id="trackingBadge" onclick="switchMainTab('logs')" class="cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-lime-400/50 text-zinc-300 select-none">
+            Tracking: <span id="trackingTimer" class="font-semibold text-lime-400">--</span>
+          </div>
+        </div>
+      </div>
+          <div id="trackingLogDropdown" class="hidden fixed inset-x-4 top-24 sm:absolute sm:inset-x-auto sm:right-0 sm:mt-2 sm:w-80 max-h-64 overflow-y-auto rounded-xl bg-zinc-950 border border-zinc-800 shadow-2xl p-3 z-50 text-xs">
+            <div class="font-semibold text-zinc-200 mb-2">Connection &amp; Tracking Log</div>
+            <div id="trackingLogList" class="space-y-1.5 text-zinc-400">Loading...</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Live Airtel 192.168.1.1 Section (kept off-screen when inactive so jQuery layout never breaks) -->
+    <div id="logsView" class="hidden space-y-4">
+      <div class="rounded-2xl bg-zinc-900/70 border border-zinc-800 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-white">System &amp; Connection Logs</h2>
+            <p class="text-xs text-zinc-400">Full timeline of service starts, stops, OS kills, Wi-Fi drops, and battery events</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <input type="date" id="logDateFilter" onchange="renderFullLogs()" class="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200" />
+            <select id="logTypeFilter" onchange="renderFullLogs()" class="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200">
+              <option value="ALL">All Events</option>
+              <option value="SERVICE_START">Service Start</option>
+              <option value="SERVICE_STOP">Service Stop</option>
+              <option value="UNEXPECTED_GAP">OS Kill / Gap</option>
+              <option value="Connected">Connected</option>
+              <option value="Disconnected">Disconnected</option>
+            </select>
+            <button onclick="loadFullLogs()" class="px-3 py-1.5 rounded-lg bg-lime-400 text-black font-semibold">Refresh</button>
+          </div>
+        </div>
+        <div id="fullLogsList" class="space-y-2 max-h-[65vh] overflow-y-auto text-xs">
+          <div class="text-zinc-500">Loading logs...</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="airtelView" class="panel rounded-2xl overflow-hidden" style="position: fixed; left: -9999px; top: 0; width: 1200px; height: 82vh;">
+      <iframe id="airtelFrame" src="about:blank" class="w-full h-full border-0 bg-white"></iframe>
+    </div>
+    <div id="dashboardView" class="space-y-5">
+
+    <!-- Range Selector -->
+    <div class="flex items-center justify-between">
+      <div class="inline-flex rounded-xl bg-zinc-950 p-1 border border-zinc-800">
+        <button onclick="setRange('day')" data-range="day" class="range-btn px-4 py-1.5 rounded-lg text-xs font-semibold bg-lime-400 text-black">Day</button>
+        <button onclick="setRange('week')" data-range="week" class="range-btn px-4 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white">Week</button>
+        <button onclick="setRange('month')" data-range="month" class="range-btn px-4 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white">Month</button>
+        <button onclick="setRange('year')" data-range="year" class="range-btn px-4 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white">Year</button>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="panel rounded-2xl p-5">
+        <p class="text-xs text-zinc-400 uppercase tracking-wider">Download</p>
+        <p id="kpiRx" class="text-2xl font-bold text-lime-400 mt-2">--</p>
+      </div>
+      <div class="panel rounded-2xl p-5">
+        <p class="text-xs text-zinc-400 uppercase tracking-wider">Upload</p>
+        <p id="kpiTx" class="text-2xl font-bold text-emerald-400 mt-2">--</p>
+      </div>
+      <div class="panel rounded-2xl p-5">
+        <p class="text-xs text-zinc-400 uppercase tracking-wider">Total Usage</p>
+        <p id="kpiTotal" class="text-2xl font-bold text-white mt-2">--</p>
+      </div>
+      <div class="panel rounded-2xl p-5">
+        <p class="text-xs text-zinc-400 uppercase tracking-wider">Devices (Personal)</p>
+        <p id="kpiDevices" class="text-2xl font-bold text-lime-300 mt-2">--</p>
+      </div>
+    </section>
+
+    <!-- Live Speed & Peak Speed Strip -->
+    <section id="dashLiveStrip" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="panel rounded-2xl p-4 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] text-zinc-400 uppercase tracking-wider">Live Download</p>
+          <p id="liveDownSpeed" class="text-xl font-bold text-lime-400 mt-1">0.0 KB/s</p>
+        </div>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-lime-400/15 text-lime-300 border border-lime-400/30">LIVE</span>
+      </div>
+      <div class="panel rounded-2xl p-4 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] text-zinc-400 uppercase tracking-wider">Live Upload</p>
+          <p id="liveUpSpeed" class="text-xl font-bold text-emerald-400 mt-1">0.0 KB/s</p>
+        </div>
+        <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-400/30">LIVE</span>
+      </div>
+      <div class="panel rounded-2xl p-4">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-[11px] text-zinc-400 uppercase tracking-wider">Peak Speed</p>
+          <div class="flex items-center gap-1">
+            <button onclick="setPeakMode('hour')" data-peak="hour" class="peak-btn px-1.5 py-0.5 rounded text-[10px] bg-lime-400 text-black font-semibold">Hr</button>
+            <button onclick="setPeakMode('day')" data-peak="day" class="peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800">Day</button>
+            <button onclick="setPeakMode('month')" data-peak="month" class="peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800">Mo</button>
+          </div>
+        </div>
+        <p id="peakSpeedVal" class="text-xl font-bold text-white mt-1">0.0 KB/s</p>
+      </div>
+    </section>
+
+    <!-- Command Grid (Bento Section Buttons) -->
+    <section id="dashCommandGrid" class="space-y-3">
+      <p class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Sections</p>
+      <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <button onclick="openDashSection('secTraffic')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">📈</div>
+          <div class="text-sm font-semibold text-zinc-100">Traffic Timeline</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Live bandwidth graph</div>
+        </button>
+        <button onclick="openDashSection('secDevices')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">📱</div>
+          <div class="text-sm font-semibold text-zinc-100">Connected Devices</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Block, limit &amp; rename</div>
+        </button>
+        <button onclick="openDashSection('secAlerts')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">🛡️</div>
+          <div class="text-sm font-semibold text-zinc-100">Security Alerts</div>
+          <div class="text-xs text-zinc-400 mt-0.5">System &amp; LAN events</div>
+        </button>
+        <button onclick="openDashSection('secHistory')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">📅</div>
+          <div class="text-sm font-semibold text-zinc-100">Usage History</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Daily calendar lookup</div>
+        </button>
+        <button onclick="openDashSection('secGuest')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition col-span-2 md:col-span-1">
+          <div class="text-lg mb-1">🔑</div>
+          <div class="text-sm font-semibold text-zinc-100">Guest Management</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Guest Wi-Fi &amp; quotas</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Chart (Dedicated Sub-Page) -->
+    <section id="secTraffic" class="dash-subpage hidden panel rounded-2xl p-5">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline mb-3 inline-flex items-center gap-1">← Back to Dashboard</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="text-sm font-semibold text-zinc-200">Traffic Timeline <span class="text-xs text-zinc-500 font-normal">(Zoom: Year → Month → Day → Hour → Min)</span></h2>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="setGranularity('year')" data-gran="year" class="gran-btn px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">Year</button>
+          <button onclick="setGranularity('month')" data-gran="month" class="gran-btn px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">Month</button>
+          <button onclick="setGranularity('day')" data-gran="day" class="gran-btn px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">Day</button>
+          <button onclick="setGranularity('hour')" data-gran="hour" class="gran-btn px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">Hour</button>
+          <button onclick="setGranularity('minute')" data-gran="minute" class="gran-btn px-2.5 py-1 rounded-lg bg-lime-400 text-black font-semibold text-xs">Min</button>
+          <button onclick="if(chart) chart.resetZoom()" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 hover:border-lime-400 ml-1">Reset</button>
+        </div>
+      </div>
+      <div class="h-60"><canvas id="trafficChart"></canvas></div>
+    </section>
+
+    <!-- Devices (Dedicated Sub-Page) -->
+    <section id="secDevices" class="dash-subpage hidden panel rounded-2xl p-5">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline mb-3 inline-flex items-center gap-1">← Back to Dashboard</button>
+      <h2 class="text-sm font-semibold text-zinc-200 mb-3">Connected Devices (LAN / Wi-Fi)</h2>
+      <div id="devicesBody" class="space-y-3 text-xs"></div>
+    </section>
+
+    <!-- Alerts (Dedicated Sub-Page) -->
+    <section id="secAlerts" class="dash-subpage hidden panel rounded-2xl p-5">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline mb-3 inline-flex items-center gap-1">← Back to Dashboard</button>
+      <h2 class="text-sm font-semibold text-zinc-200 mb-3">Security &amp; System Alerts</h2>
+      <ul id="alertsList" class="space-y-2 text-xs max-h-96 overflow-y-auto"></ul>
+    </section>
+
+    <!-- Usage History & Calendar (Dedicated Sub-Page) -->
+    <section id="secHistory" class="dash-subpage hidden panel rounded-2xl p-5">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline mb-3 inline-flex items-center gap-1">← Back to Dashboard</button>
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-sm font-semibold text-zinc-200">Usage History &amp; Calendar</h2>
+          <p class="text-xs text-zinc-400">Browse saved usage by Year, Month, and Day (1–31)</p>
+        </div>
+        <div id="histYearPills" class="flex gap-1.5">
+          <button onclick="selectHistYear(2025)" class="hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400">2025</button>
+          <button onclick="selectHistYear(2026)" class="hist-yr px-2.5 py-1 rounded-lg text-xs border border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold">2026</button>
+          <button onclick="selectHistYear(2027)" class="hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400">2027</button>
+        </div>
+      </div>
+      <div id="histMonthPills" class="grid grid-cols-6 sm:grid-cols-12 gap-1.5 mb-4"></div>
+      <div id="histDayGrid" class="grid grid-cols-7 sm:grid-cols-11 gap-1.5 mb-4"></div>
+      <div id="histSelectedSummary" class="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 flex flex-wrap justify-between gap-2">
+        <span>Select any day above to inspect usage</span>
+        <span class="text-lime-400 font-semibold" id="histDayTotal">--</span>
+      </div>
+    </section>
+
+    <!-- Guest Management System (Dedicated Sub-Page) -->
+    <section id="secGuest" class="dash-subpage hidden panel rounded-2xl p-5">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline mb-3 inline-flex items-center gap-1">← Back to Dashboard</button>
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-sm font-semibold text-zinc-200">Guest Management System</h2>
+          <p class="text-xs text-zinc-400">Default guest access + custom guest passes (50 MB – 10 GB / Unlimited)</p>
+        </div>
+        <button id="guestWifiBtn" onclick="toggleGuestWifi()" class="px-4 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold text-xs">Guest Wi-Fi: OFF</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+          <p class="font-semibold text-lime-400">Default Guest Access (Always Ready)</p>
+          <div class="flex flex-wrap gap-2">
+            <input id="defGuestPass" type="text" value="Guest@NetPulse" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lime-400" placeholder="Default guest password" />
+            <select id="defGuestQuota" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-lime-400">
+              <option value="50">50 MB</option>
+              <option value="250">250 MB</option>
+              <option value="500">500 MB</option>
+              <option value="1024" selected>1 GB</option>
+              <option value="2048">2 GB</option>
+              <option value="5120">5 GB</option>
+              <option value="10240">10 GB</option>
+              <option value="0">Unlimited</option>
+            </select>
+            <button onclick="saveDefaultGuest()" class="px-3 py-1.5 rounded-lg bg-lime-400 text-black font-semibold">Save</button>
+          </div>
+        </div>
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+          <p class="font-semibold text-zinc-200">Create Custom Guest Pass</p>
+          <div class="flex flex-wrap gap-2">
+            <input id="custGuestName" type="text" placeholder="Guest name (optional)" class="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200" />
+            <input id="custGuestPass" type="text" placeholder="Custom password" class="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200" />
+            <select id="custGuestQuota" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200">
+              <option value="50">50 MB</option>
+              <option value="500">500 MB</option>
+              <option value="1024" selected>1 GB</option>
+              <option value="5120">5 GB</option>
+              <option value="10240">10 GB</option>
+              <option value="0">Unlimited</option>
+            </select>
+            <button onclick="addCustomGuest()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-lime-400 hover:text-black text-lime-400 font-semibold">Add</button>
+          </div>
+          <ul id="customGuestsList" class="space-y-1 text-zinc-400 max-h-20 overflow-y-auto"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toast Notification -->
+    <div id="toastBox" class="hidden fixed bottom-5 right-5 z-50 panel rounded-xl px-4 py-3 text-xs text-lime-300 border border-lime-400/40 shadow-lg"></div>
+
+    <!-- Device Limit Modal -->
+    <div id="limitModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div class="panel rounded-2xl p-6 w-full max-w-sm space-y-4">
+        <h3 class="text-sm font-bold text-lime-400">Device Quota &amp; Speed Limit</h3>
+        <p id="limitModalMac" class="text-xs font-mono text-zinc-400"></p>
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-zinc-400 mb-1">Data Quota</label>
+            <select id="limitQuotaSelect" class="w-full appearance-none px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 focus:border-lime-400 outline-none">
+              <option value="0">Unlimited</option>
+              <option value="50">50 MB</option>
+              <option value="250">250 MB</option>
+              <option value="500">500 MB</option>
+              <option value="1024" selected>1 GB</option>
+              <option value="2048">2 GB</option>
+              <option value="5120">5 GB</option>
+              <option value="10240">10 GB</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-zinc-400 mb-1">Max Speed</label>
+            <select id="limitSpeedSelect" class="w-full appearance-none px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 focus:border-lime-400 outline-none">
+              <option value="0" selected>Max (Unlimited)</option>
+              <option value="50">50 Mbps</option>
+              <option value="25">25 Mbps</option>
+              <option value="10">10 Mbps</option>
+              <option value="5">5 Mbps</option>
+              <option value="2">2 Mbps</option>
+              <option value="1">1 Mbps</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 text-xs">
+          <button onclick="closeLimitModal()" class="px-4 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 hover:text-white">Cancel</button>
+          <button onclick="saveLimitModal()" class="px-4 py-1.5 rounded-lg bg-lime-400 text-black font-semibold hover:bg-lime-300">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Router Admin Control Center -->
+    <section class="panel rounded-2xl p-5">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-sm font-semibold text-zinc-200">Router Admin Control Center (AOT-5221ZY)</h2>
+          <p class="text-xs text-zinc-400" id="adminAuthStatus">Router session: Not logged in</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="adminPassInput" type="text" placeholder="Router admin password" class="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 focus:border-lime-400 outline-none" />
+          <button id="adminConnectBtn" onclick="adminLogin()" class="px-4 py-1.5 rounded-lg bg-lime-400 hover:bg-lime-300 text-black font-semibold text-xs transition">Connect</button>
+        </div>
+      </div>
+      <div id="passHistoryBox" class="hidden mb-4 p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs">
+        <p class="text-lime-400 font-semibold mb-1">Saved Password &amp; Change History</p>
+        <ul id="passHistoryList" class="text-zinc-300 space-y-0.5 font-mono"></ul>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2">
+          <div>
+            <p class="font-semibold text-zinc-200">Guest Management</p>
+            <p id="guestPassText" class="text-zinc-500">Temp Pass: Not generated</p>
+          </div>
+          <div class="flex gap-1.5">
+            <button onclick="genGuestPass()" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-lime-400 font-semibold">New Pass</button>
+            <button id="guestWifiBtn" onclick="toggleGuestWifi()" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold">OFF</button>
+          </div>
+        </div>
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+          <div>
+            <p class="font-semibold text-zinc-200">Sleep Schedule</p>
+            <p class="text-zinc-500">Auto-off 23:30 – 06:30</p>
+          </div>
+          <button id="scheduleBtn" onclick="toggleSchedule()" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold">OFF</button>
+        </div>
+        <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+          <div>
+            <p class="font-semibold text-zinc-200">Fiber &amp; Router</p>
+            <p class="text-zinc-500">GPON Link: Up</p>
+          </div>
+          <button onclick="rebootRouter()" class="px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/30 font-semibold hover:bg-rose-500/30">Reboot</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let currentRange = 'day';
+    let currentGranularity = 'minute';
+    let chart = null;
+
+    function setGranularity(g) {
+      currentGranularity = g;
+      document.querySelectorAll('.gran-btn').forEach(btn => {
+        const active = btn.dataset.gran === g;
+        btn.className = active
+          ? 'gran-btn px-2.5 py-1 rounded-lg bg-lime-400 text-black font-semibold text-xs'
+          : 'gran-btn px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-400';
+      });
+      async function toggleTrackingLogs() {
+      const dd = document.getElementById('trackingLogDropdown');
+      const list = document.getElementById('trackingLogList');
+      dd.classList.toggle('hidden');
+      if (dd.classList.contains('hidden')) return;
+      try {
+        const res = await fetch('/api/tracking-logs');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const logs = data.logs || [];
+        if (!logs.length) {
+          list.innerHTML = '<div class="text-zinc-500">No connection events logged yet.</div>';
+          return;
+        }
+        list.innerHTML = logs.map(l => {
+          const badge = l.status === 'Connected' ? 'text-lime-400' : 'text-amber-400';
+          const tsLabel = l.ts ? new Date(l.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+          return `<div class="border-b border-zinc-800/80 pb-1.5"><div class="flex justify-between"><span class="font-semibold ${badge}">${l.status}</span><span class="text-zinc-500">${tsLabel}</span></div><div class="text-zinc-400">${l.reason || ''}</div></div>`;
+        }).join('');
+      } catch (e) {
+        list.innerHTML = '<div class="text-zinc-500">Failed to load tracking logs.</div>';
+      }
+    }
+
+    let histYear = new Date().getFullYear();
+    let histMonth = new Date().getMonth();
+    let histDay = new Date().getDate();
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
+    function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
+    function selectHistDay(d) {
+      histDay = d;
+      renderHistoryCalendar();
+      const el = document.getElementById('histSelectedSummary');
+      const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      const isToday = key === new Date().toISOString().slice(0,10);
+      const todayEl = document.getElementById('kpiTotal');
+      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+    }
+
+    function renderHistoryCalendar() {
+      document.querySelectorAll('.hist-yr').forEach(b => {
+        const active = parseInt(b.textContent) === histYear;
+        b.className = active ? 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400';
+      });
+      const mp = document.getElementById('histMonthPills');
+      if (mp) {
+        mp.innerHTML = MONTHS.map((m, i) => `<button onclick="selectHistMonth(${i})" class="px-2 py-1 rounded-lg text-xs border ${i===histMonth ? 'border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-400'}">${m}</button>`).join('');
+      }
+      const dg = document.getElementById('histDayGrid');
+      if (dg) {
+        const daysInMonth = new Date(histYear, histMonth + 1, 0).getDate();
+        let html = '';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const active = d === histDay;
+          html += `<button onclick="selectHistDay(${d})" class="py-1.5 rounded-lg text-xs border ${active ? 'border-lime-400 bg-lime-400/20 text-lime-300 font-bold' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700'}">${d}</button>`;
+        }
+        dg.innerHTML = html;
+      }
+    }
+    renderHistoryCalendar();
+
+    function openDashSection(secId) {
+      const homeIds = ['dashLiveStrip', 'dashCommandGrid'];
+      const kpiSec = document.getElementById('kpiRx')?.closest('section');
+      const tfSec = document.querySelector('.range-btn')?.closest('section');
+      document.querySelectorAll('.dash-subpage').forEach(el => el.classList.add('hidden'));
+      if (secId) {
+        homeIds.forEach(id => document.getElementById(id)?.classList.add('hidden'));
+        if (kpiSec) kpiSec.classList.add('hidden');
+        if (tfSec) tfSec.classList.add('hidden');
+        document.getElementById(secId)?.classList.remove('hidden');
+      } else {
+        homeIds.forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+        if (kpiSec) kpiSec.classList.remove('hidden');
+        if (tfSec) tfSec.classList.remove('hidden');
+      }
+    }
+
+    let _peakMode = 'hour';
+    let _prevTrafficSample = null;
+    function fmtSpeed(bps) {
+      if (!bps || bps < 0) return '0.0 KB/s';
+      const kbps = bps / 1024;
+      if (kbps >= 1024) return (kbps / 1024).toFixed(2) + ' MB/s';
+      return kbps.toFixed(1) + ' KB/s';
+    }
+    function setPeakMode(mode) {
+      _peakMode = mode;
+      document.querySelectorAll('.peak-btn').forEach(b => {
+        const active = b.dataset.peak === mode;
+        b.className = active
+          ? 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-lime-400 text-black font-semibold'
+          : 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800';
+      });
+      renderPeakSpeed();
+    }
+    function renderPeakSpeed() {
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      const val = (store[_peakMode] && store[_peakMode].bps) ? store[_peakMode].bps : 0;
+      const el = document.getElementById('peakSpeedVal');
+      if (el) el.textContent = fmtSpeed(val);
+    }
+    function updateLiveAndPeakSpeeds(rxBytes, txBytes) {
+      const now = Date.now();
+      let downBps = 0, upBps = 0;
+      if (_prevTrafficSample && now > _prevTrafficSample.ts) {
+        const dt = (now - _prevTrafficSample.ts) / 1000;
+        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+      }
+      _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
+      const dEl = document.getElementById('liveDownSpeed');
+      const uEl = document.getElementById('liveUpSpeed');
+      if (dEl) dEl.textContent = fmtSpeed(downBps);
+      if (uEl) uEl.textContent = fmtSpeed(upBps);
+
+      const totalBps = downBps + upBps;
+      const d = new Date();
+      const keys = {
+        hour: d.toISOString().slice(0, 13),
+        day: d.toISOString().slice(0, 10),
+        month: d.toISOString().slice(0, 7)
+      };
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      ['hour', 'day', 'month'].forEach(k => {
+        if (!store[k] || store[k].key !== keys[k]) {
+          store[k] = { key: keys[k], bps: totalBps };
+        } else if (totalBps > store[k].bps) {
+          store[k].bps = totalBps;
+        }
+      });
+      localStorage.setItem('netpulse_peaks', JSON.stringify(store));
+      renderPeakSpeed();
+    }
+
+    refreshAll();
+    }
+
+    function fmtBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return (bytes / Math.pow(1024, i)).toFixed(2) + ' ' + units[i];
+    }
+
+    function setRange(r) {
+      currentRange = r;
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const active = btn.dataset.range === r;
+        btn.className = active
+          ? 'range-btn px-4 py-1.5 rounded-lg text-xs font-semibold bg-lime-400 text-black'
+          : 'range-btn px-4 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white';
+      });
+
+    let histYear = new Date().getFullYear();
+    let histMonth = new Date().getMonth();
+    let histDay = new Date().getDate();
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
+    function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
+    function selectHistDay(d) {
+      histDay = d;
+      renderHistoryCalendar();
+      const el = document.getElementById('histSelectedSummary');
+      const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      const isToday = key === new Date().toISOString().slice(0,10);
+      const todayEl = document.getElementById('kpiTotal');
+      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+    }
+
+    function renderHistoryCalendar() {
+      document.querySelectorAll('.hist-yr').forEach(b => {
+        const active = parseInt(b.textContent) === histYear;
+        b.className = active ? 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400';
+      });
+      const mp = document.getElementById('histMonthPills');
+      if (mp) {
+        mp.innerHTML = MONTHS.map((m, i) => `<button onclick="selectHistMonth(${i})" class="px-2 py-1 rounded-lg text-xs border ${i===histMonth ? 'border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-400'}">${m}</button>`).join('');
+      }
+      const dg = document.getElementById('histDayGrid');
+      if (dg) {
+        const daysInMonth = new Date(histYear, histMonth + 1, 0).getDate();
+        let html = '';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const active = d === histDay;
+          html += `<button onclick="selectHistDay(${d})" class="py-1.5 rounded-lg text-xs border ${active ? 'border-lime-400 bg-lime-400/20 text-lime-300 font-bold' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700'}">${d}</button>`;
+        }
+        dg.innerHTML = html;
+      }
+    }
+    renderHistoryCalendar();
+
+    function openDashSection(secId) {
+      const homeIds = ['dashLiveStrip', 'dashCommandGrid'];
+      const kpiSec = document.getElementById('kpiRx')?.closest('section');
+      const tfSec = document.querySelector('.range-btn')?.closest('section');
+      document.querySelectorAll('.dash-subpage').forEach(el => el.classList.add('hidden'));
+      if (secId) {
+        homeIds.forEach(id => document.getElementById(id)?.classList.add('hidden'));
+        if (kpiSec) kpiSec.classList.add('hidden');
+        if (tfSec) tfSec.classList.add('hidden');
+        document.getElementById(secId)?.classList.remove('hidden');
+      } else {
+        homeIds.forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+        if (kpiSec) kpiSec.classList.remove('hidden');
+        if (tfSec) tfSec.classList.remove('hidden');
+      }
+    }
+
+    let _peakMode = 'hour';
+    let _prevTrafficSample = null;
+    function fmtSpeed(bps) {
+      if (!bps || bps < 0) return '0.0 KB/s';
+      const kbps = bps / 1024;
+      if (kbps >= 1024) return (kbps / 1024).toFixed(2) + ' MB/s';
+      return kbps.toFixed(1) + ' KB/s';
+    }
+    function setPeakMode(mode) {
+      _peakMode = mode;
+      document.querySelectorAll('.peak-btn').forEach(b => {
+        const active = b.dataset.peak === mode;
+        b.className = active
+          ? 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-lime-400 text-black font-semibold'
+          : 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800';
+      });
+      renderPeakSpeed();
+    }
+    function renderPeakSpeed() {
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      const val = (store[_peakMode] && store[_peakMode].bps) ? store[_peakMode].bps : 0;
+      const el = document.getElementById('peakSpeedVal');
+      if (el) el.textContent = fmtSpeed(val);
+    }
+    function updateLiveAndPeakSpeeds(rxBytes, txBytes) {
+      const now = Date.now();
+      let downBps = 0, upBps = 0;
+      if (_prevTrafficSample && now > _prevTrafficSample.ts) {
+        const dt = (now - _prevTrafficSample.ts) / 1000;
+        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+      }
+      _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
+      const dEl = document.getElementById('liveDownSpeed');
+      const uEl = document.getElementById('liveUpSpeed');
+      if (dEl) dEl.textContent = fmtSpeed(downBps);
+      if (uEl) uEl.textContent = fmtSpeed(upBps);
+
+      const totalBps = downBps + upBps;
+      const d = new Date();
+      const keys = {
+        hour: d.toISOString().slice(0, 13),
+        day: d.toISOString().slice(0, 10),
+        month: d.toISOString().slice(0, 7)
+      };
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      ['hour', 'day', 'month'].forEach(k => {
+        if (!store[k] || store[k].key !== keys[k]) {
+          store[k] = { key: keys[k], bps: totalBps };
+        } else if (totalBps > store[k].bps) {
+          store[k].bps = totalBps;
+        }
+      });
+      localStorage.setItem('netpulse_peaks', JSON.stringify(store));
+      renderPeakSpeed();
+    }
+
+    refreshAll();
+    }
+
+    async function togglePersonal(mac, current) {
+      await fetch(`/api/devices/${encodeURIComponent(mac)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_personal: !current })
+      });
+      await refreshAll();
+    }
+
+    async function renameDevice(mac, oldName) {
+      const name = prompt('Enter friendly name for device:', oldName || mac);
+      if (name === null) return;
+      await fetch(`/api/devices/${encodeURIComponent(mac)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ friendly_name: name })
+      });
+      await refreshAll();
+    }
+
+    const passHistory = [];
+    async function adminLogin() {
+      const password = document.getElementById('adminPassInput').value;
+      const btn = document.getElementById('adminConnectBtn');
+      const statusEl = document.getElementById('adminAuthStatus');
+      if (!password) { showToast('Enter router admin password first'); return; }
+      btn.textContent = 'Connecting...';
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'admin', password })
+        }).then(r => r.json());
+        if (res.ok) {
+          statusEl.textContent = 'Router session: Connected to AOT-5221ZY';
+          statusEl.className = 'text-xs text-lime-400 font-semibold';
+          passHistory.unshift({ password, ts: new Date().toLocaleString() });
+          document.getElementById('passHistoryBox').classList.remove('hidden');
+          document.getElementById('passHistoryList').innerHTML = passHistory.map(p => `<li>${p.ts} — ${p.password}</li>`).join('');
+          showToast('Connected to AOT-5221ZY!');
+        } else {
+          statusEl.textContent = res.message || 'Wrong password or router rejected login';
+          statusEl.className = 'text-xs text-rose-400 font-semibold';
+          showToast('Login failed: ' + (res.message || 'Wrong password'));
+        }
+      } finally {
+        btn.textContent = 'Connect';
+        btn.disabled = false;
+      }
+    }
+
+    function genGuestPass() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let pass = 'NP-';
+      for (let i = 0; i < 6; i++) pass += chars[Math.floor(Math.random() * chars.length)];
+      document.getElementById('guestPassText').textContent = `Temp Pass: ${pass} (1 GB limit)`;
+    }
+
+    async function saveDefaultGuest() {
+      const default_password = document.getElementById('defGuestPass').value;
+      const default_quota_mb = parseInt(document.getElementById('defGuestQuota').value, 10);
+      await fetch('/api/admin/guest-config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ default_password, default_quota_mb })
+      });
+      showToast(`Default guest settings saved!`);
+    }
+
+    async function addCustomGuest() {
+      const name = document.getElementById('custGuestName').value.trim() || 'Guest';
+      const password = document.getElementById('custGuestPass').value.trim() || ('NP-' + Math.random().toString(36).slice(2, 7).toUpperCase());
+      const quota_mb = parseInt(document.getElementById('custGuestQuota').value, 10);
+      const res = await fetch('/api/admin/guest-config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ add_guest: { name, password, quota_mb } })
+      }).then(r => r.json());
+      document.getElementById('customGuestsList').innerHTML = (res.custom_guests || []).map(g =>
+        `<li>• <span class="text-zinc-200">${g.name}</span> — <span class="font-mono text-lime-400">${g.password}</span> (${g.quota_mb === 0 ? 'Unlimited' : g.quota_mb + ' MB'})</li>`
+      ).join('');
+    }
+
+    let guestEnabled = false;
+    async function toggleGuestWifi() {
+      guestEnabled = !guestEnabled;
+      await fetch('/api/admin/guest-wifi', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: guestEnabled })
+      });
+      const btn = document.getElementById('guestWifiBtn');
+      btn.textContent = guestEnabled ? 'Guest Wi-Fi: ON' : 'Guest Wi-Fi: OFF';
+      btn.className = guestEnabled ? 'px-4 py-1.5 rounded-lg bg-lime-400 text-black font-semibold text-xs' : 'px-4 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold text-xs';
+    }
+
+    let scheduleEnabled = false;
+    async function toggleSchedule() {
+      scheduleEnabled = !scheduleEnabled;
+      await fetch('/api/admin/schedule', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: scheduleEnabled })
+      });
+      const btn = document.getElementById('scheduleBtn');
+      btn.textContent = scheduleEnabled ? 'ON' : 'OFF';
+      btn.className = scheduleEnabled ? 'px-3 py-1.5 rounded-lg bg-lime-400 text-black font-semibold' : 'px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold';
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toastBox');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    let blockedSet = new Set();
+    async function automateAirtelMacBlock(mac, willBlock) {
+      const frame = document.getElementById('airtelFrame');
+      if (!frame.src || frame.src === 'about:blank') {
+        frame.src = '/airtel-proxy/cgi-bin/indexmain.cgi';
+      }
+      let doc = null;
+      let mainFrame = null;
+      for (let i = 0; i < 20; i++) {
+        await new Promise(r => setTimeout(r, 300));
+        doc = frame.contentWindow && frame.contentWindow.document;
+        mainFrame = doc && doc.getElementById('mainFrame');
+        if (mainFrame) break;
+      }
+      if (!mainFrame) return false;
+
+      const pages = [
+        { tabUrl: '/airtel-proxy/cgi-bin/tabFW.cgi?tabJson=../html/pages/network/wireless5G/tab.json', denyId: 'wlFltMacMode_5GDeny' },
+        { tabUrl: '/airtel-proxy/cgi-bin/tabFW.cgi?tabJson=../html/pages/network/wireless/tab.json', denyId: 'wlFltMacMode_Deny' },
+      ];
+      for (const p of pages) {
+        mainFrame.src = p.tabUrl;
+        let mdoc = null;
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 350));
+          const tdoc = mainFrame.contentWindow && mainFrame.contentWindow.document;
+          const tabs = tdoc && Array.from(tdoc.querySelectorAll('a, li, span'));
+          const macTab = tabs && tabs.find(el => el.textContent && el.textContent.includes('MAC Authentication'));
+          if (macTab) {
+            macTab.click();
+            break;
+          }
+        }
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 350));
+          const mwin = mainFrame.contentWindow;
+          const inner = mwin && mwin.document && (mwin.document.querySelector('iframe') ? mwin.document.querySelector('iframe').contentWindow : mwin);
+          if (inner && inner.$ && inner.document && inner.document.getElementById('Apply_ID')) {
+            mdoc = inner.document;
+            break;
+          }
+        }
+        if (!mdoc) continue;
+        await new Promise(r => setTimeout(r, 800));
+        const denyRadio = mdoc.getElementById(p.denyId);
+        if (denyRadio && !denyRadio.checked) {
+          denyRadio.click();
+          await new Promise(r => setTimeout(r, 800));
+        }
+        if (willBlock) {
+          const addBtn = mdoc.getElementById('sysAddUserBtn');
+          if (addBtn) {
+            addBtn.click();
+            await new Promise(r => setTimeout(r, 800));
+            const macInput = doc.getElementById('wlFltMacAddr');
+            const okBtn = doc.getElementById('wlFltMacAddr_AppluBtn');
+            if (macInput && okBtn) {
+              macInput.value = mac;
+              okBtn.click();
+              await new Promise(r => setTimeout(r, 1200));
+            }
+          }
+        } else {
+          const rows = Array.from(mdoc.querySelectorAll('#mac_table tr'));
+          for (const row of rows) {
+            if (row.textContent && row.textContent.toUpperCase().includes(mac.toUpperCase())) {
+              const delBtn = row.querySelector('img, a, button, input[type="button"]');
+              if (delBtn) {
+                delBtn.click();
+                await new Promise(r => setTimeout(r, 800));
+              }
+            }
+          }
+        }
+        const applyBtn = mdoc.getElementById('Apply_ID');
+        if (applyBtn) {
+          applyBtn.click();
+          await new Promise(r => setTimeout(r, 1000));
+        }
+      }
+      return true;
+    }
+
+    async function toggleBlock(mac) {
+      const willBlock = !blockedSet.has(mac);
+      showToast(willBlock ? `Blocking ${mac} on Airtel router (5–10s)...` : `Unblocking ${mac} on Airtel router (5–10s)...`);
+      const res = await fetch('/api/admin/block', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mac, block: willBlock })
+      });
+      const data = await res.json();
+      if (willBlock) blockedSet.add(mac); else blockedSet.delete(mac);
+      showToast(data.message || (willBlock ? `Blocked ${mac}` : `Unblocked ${mac}`));
+      await refreshAll();
+    }
+
+    let activeLimitMac = null;
+    function setQos(mac) {
+      activeLimitMac = mac;
+      document.getElementById('limitModalMac').textContent = mac;
+      document.getElementById('limitModal').classList.remove('hidden');
+    }
+    function closeLimitModal() {
+      document.getElementById('limitModal').classList.add('hidden');
+      activeLimitMac = null;
+    }
+    async function saveLimitModal() {
+      if (!activeLimitMac) return;
+      const quota_gb = parseFloat(document.getElementById('limitQuotaSelect').value) / 1024;
+      const mbps = parseFloat(document.getElementById('limitSpeedSelect').value);
+      await fetch('/api/admin/qos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mac: activeLimitMac, mbps, quota_gb })
+      });
+      closeLimitModal();
+    }
+
+    async function rebootRouter() {
+      if (!confirm('Reboot AOT-5221ZY router now?')) return;
+      const res = await fetch('/api/admin/reboot', { method: 'POST' }).then(r => r.json());
+      alert(res.message);
+    }
+
+    async function refreshAll() {
+      const [ov, ts, devs, al] = await Promise.all([
+        fetch('/api/overview').then(r => r.json()),
+        fetch(`/api/timeseries?range=${currentRange}&granularity=${currentGranularity}`).then(r => r.json()),
+        fetch('/api/devices').then(r => r.json()),
+        fetch('/api/alerts').then(r => r.json())
+      ]);
+
+      if (ov.version) {
+        document.getElementById('versionBadge').textContent = 'v' + ov.version;
+      }
+      document.getElementById('routerStatusText').textContent = ov.router.message;
+      document.getElementById('latencyVal').textContent = ov.latency.ping_ms !== null ? `${ov.latency.ping_ms} ms` : 'timeout';
+      if (ov.tracking_since && ov.tracking_since > 0) {
+        const sinceStr = new Date(ov.tracking_since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const mins = Math.max(0, Math.floor((Date.now() - ov.tracking_since) / 60000));
+        const h = Math.floor(mins / 60), m = mins % 60;
+        const dur = h > 0 ? `${h}h ${m}m` : `${m}m`;
+        const active = ov.is_capturing !== false;
+        document.getElementById('trackingTimer').textContent = `${sinceStr} (${dur}) ${active ? '• Running' : '• Stopped'}`;
+        document.getElementById('trackingTimer').className = active ? 'font-semibold text-lime-400' : 'font-semibold text-rose-400';
+        document.getElementById('liveDot').className = active ? 'w-2 h-2 rounded-full bg-lime-400 animate-pulse' : 'w-2 h-2 rounded-full bg-rose-500';
+        document.getElementById('liveLabel').textContent = active ? 'Live' : 'Stopped';
+      }
+
+      const bucketKey = currentRange === 'day' ? 'today' : currentRange;
+      const u = ov.usage[bucketKey] || { rx_bytes: 0, tx_bytes: 0 };
+      document.getElementById('kpiRx').textContent = fmtBytes(u.rx_bytes);
+      document.getElementById('kpiTx').textContent = fmtBytes(u.tx_bytes);
+      document.getElementById('kpiTotal').textContent = fmtBytes(u.rx_bytes + u.tx_bytes);
+      document.getElementById('kpiDevices').textContent = `${ov.devices_total} (${ov.devices_personal} personal)`;
+      if (ov.usage.today) updateLiveAndPeakSpeeds(ov.usage.today.rx_bytes || 0, ov.usage.today.tx_bytes || 0);
+
+      const labels = ts.points.map(p => p.ts);
+      const rxData = ts.points.map(p => +(p.rx_delta / (1024 * 1024)).toFixed(3));
+      const txData = ts.points.map(p => +(p.tx_delta / (1024 * 1024)).toFixed(3));
+      const totalData = ts.points.map(p => +((p.total_delta || (p.rx_delta + p.tx_delta)) / (1024 * 1024)).toFixed(3));
+
+      const ctx = document.getElementById('trafficChart').getContext('2d');
+      if (chart) {
+        chart.data.labels = labels;
+        chart.data.datasets[0].data = rxData;
+        chart.data.datasets[1].data = txData;
+        chart.data.datasets[2].data = totalData;
+        chart.update('none');
+      } else {
+        chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              { label: 'Download (MB)', data: rxData, borderColor: '#a3e635', backgroundColor: 'rgba(163,230,53,0.12)', fill: true, tension: 0.3 },
+              { label: 'Upload (MB)', data: txData, borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,0.10)', fill: true, tension: 0.3 },
+              { label: 'Total Usage (MB)', data: totalData, borderColor: '#e4e4e7', backgroundColor: 'rgba(228,228,231,0.06)', fill: false, tension: 0.3, borderDash: [4, 4] }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            plugins: {
+              legend: { labels: { color: '#d4d4d8' } },
+              zoom: {
+                limits: { x: { min: 'original', max: 'original' } },
+                pan: { enabled: true, mode: 'x' },
+                zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' }
+              }
+            },
+            scales: {
+              x: { ticks: { color: '#71717a' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+              y: { beginAtZero: true, ticks: { color: '#71717a' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+            }
+          }
+        });
+      }
+
+      document.getElementById('devicesBody').innerHTML = devs.devices.map(d => {
+        const isBlocked = blockedSet.has(d.mac);
+        const safeName = (d.friendly_name || d.hostname || d.mac).replace(/'/g, "\\'");
+        return `
+        <div class="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 ${isBlocked ? 'bg-rose-500' : 'bg-lime-400'}"></span>
+              <button onclick="renameDevice('${d.mac}', '${safeName}')" class="font-semibold text-sm text-zinc-100 hover:text-lime-400 truncate text-left">
+                ${d.friendly_name || d.hostname || d.mac}
+              </button>
+            </div>
+            <button onclick="togglePersonal('${d.mac}', ${!!d.is_personal})" class="px-2 py-0.5 rounded-md text-[11px] flex-shrink-0 ${d.is_personal ? 'bg-lime-400/20 text-lime-300 border border-lime-400/30' : 'bg-zinc-900 text-zinc-400 border border-zinc-800'}">
+              ${d.is_personal ? 'My Device' : 'Household'}
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-zinc-400">
+            <div><span class="text-zinc-500">IP Address:</span> <span class="text-zinc-200">${d.ip || '--'}</span></div>
+            <div><span class="text-zinc-500">MAC Address:</span> <span class="font-mono text-zinc-300">${d.mac}</span></div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="toggleBlock('${d.mac}')" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold ${isBlocked ? 'bg-lime-400/15 text-lime-300 border border-lime-400/30' : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'}">${isBlocked ? 'Unblock' : 'Block'}</button>
+            <button onclick="setQos('${d.mac}')" class="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold bg-lime-400/15 text-lime-300 border border-lime-400/30 hover:bg-lime-400/25">Set Limit</button>
+            <button onclick="renameDevice('${d.mac}', '${safeName}')" title="Rename device" class="py-1.5 px-3 rounded-lg text-xs bg-zinc-900 text-zinc-300 border border-zinc-800 hover:border-lime-400/50">Rename</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      document.getElementById('alertsList').innerHTML = al.alerts.length
+        ? al.alerts.map(a => `<li class="p-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300">${a.message}</li>`).join('')
+        : '<li class="text-zinc-500">No alerts yet.</li>';
+    }
+
+    async function renameDevice(mac, currentName) {
+      const next = prompt(`Rename device (${mac}):`, currentName);
+      if (!next || !next.trim()) return;
+      const res = await fetch('/api/devices/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mac, friendly_name: next.trim() })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showToast(`Renamed to ${data.friendly_name}`);
+        async function toggleTrackingLogs() {
+      const dd = document.getElementById('trackingLogDropdown');
+      const list = document.getElementById('trackingLogList');
+      dd.classList.toggle('hidden');
+      if (dd.classList.contains('hidden')) return;
+      try {
+        const res = await fetch('/api/tracking-logs');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const logs = data.logs || [];
+        if (!logs.length) {
+          list.innerHTML = '<div class="text-zinc-500">No connection events logged yet.</div>';
+          return;
+        }
+        list.innerHTML = logs.map(l => {
+          const badge = l.status === 'Connected' ? 'text-lime-400' : 'text-amber-400';
+          const tsLabel = l.ts ? new Date(l.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+          return `<div class="border-b border-zinc-800/80 pb-1.5"><div class="flex justify-between"><span class="font-semibold ${badge}">${l.status}</span><span class="text-zinc-500">${tsLabel}</span></div><div class="text-zinc-400">${l.reason || ''}</div></div>`;
+        }).join('');
+      } catch (e) {
+        list.innerHTML = '<div class="text-zinc-500">Failed to load tracking logs.</div>';
+      }
+    }
+
+    let histYear = new Date().getFullYear();
+    let histMonth = new Date().getMonth();
+    let histDay = new Date().getDate();
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
+    function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
+    function selectHistDay(d) {
+      histDay = d;
+      renderHistoryCalendar();
+      const el = document.getElementById('histSelectedSummary');
+      const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      const isToday = key === new Date().toISOString().slice(0,10);
+      const todayEl = document.getElementById('kpiTotal');
+      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+    }
+
+    function renderHistoryCalendar() {
+      document.querySelectorAll('.hist-yr').forEach(b => {
+        const active = parseInt(b.textContent) === histYear;
+        b.className = active ? 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400';
+      });
+      const mp = document.getElementById('histMonthPills');
+      if (mp) {
+        mp.innerHTML = MONTHS.map((m, i) => `<button onclick="selectHistMonth(${i})" class="px-2 py-1 rounded-lg text-xs border ${i===histMonth ? 'border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-400'}">${m}</button>`).join('');
+      }
+      const dg = document.getElementById('histDayGrid');
+      if (dg) {
+        const daysInMonth = new Date(histYear, histMonth + 1, 0).getDate();
+        let html = '';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const active = d === histDay;
+          html += `<button onclick="selectHistDay(${d})" class="py-1.5 rounded-lg text-xs border ${active ? 'border-lime-400 bg-lime-400/20 text-lime-300 font-bold' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700'}">${d}</button>`;
+        }
+        dg.innerHTML = html;
+      }
+    }
+    renderHistoryCalendar();
+
+    function openDashSection(secId) {
+      const homeIds = ['dashLiveStrip', 'dashCommandGrid'];
+      const kpiSec = document.getElementById('kpiRx')?.closest('section');
+      const tfSec = document.querySelector('.range-btn')?.closest('section');
+      document.querySelectorAll('.dash-subpage').forEach(el => el.classList.add('hidden'));
+      if (secId) {
+        homeIds.forEach(id => document.getElementById(id)?.classList.add('hidden'));
+        if (kpiSec) kpiSec.classList.add('hidden');
+        if (tfSec) tfSec.classList.add('hidden');
+        document.getElementById(secId)?.classList.remove('hidden');
+      } else {
+        homeIds.forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+        if (kpiSec) kpiSec.classList.remove('hidden');
+        if (tfSec) tfSec.classList.remove('hidden');
+      }
+    }
+
+    let _peakMode = 'hour';
+    let _prevTrafficSample = null;
+    function fmtSpeed(bps) {
+      if (!bps || bps < 0) return '0.0 KB/s';
+      const kbps = bps / 1024;
+      if (kbps >= 1024) return (kbps / 1024).toFixed(2) + ' MB/s';
+      return kbps.toFixed(1) + ' KB/s';
+    }
+    function setPeakMode(mode) {
+      _peakMode = mode;
+      document.querySelectorAll('.peak-btn').forEach(b => {
+        const active = b.dataset.peak === mode;
+        b.className = active
+          ? 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-lime-400 text-black font-semibold'
+          : 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800';
+      });
+      renderPeakSpeed();
+    }
+    function renderPeakSpeed() {
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      const val = (store[_peakMode] && store[_peakMode].bps) ? store[_peakMode].bps : 0;
+      const el = document.getElementById('peakSpeedVal');
+      if (el) el.textContent = fmtSpeed(val);
+    }
+    function updateLiveAndPeakSpeeds(rxBytes, txBytes) {
+      const now = Date.now();
+      let downBps = 0, upBps = 0;
+      if (_prevTrafficSample && now > _prevTrafficSample.ts) {
+        const dt = (now - _prevTrafficSample.ts) / 1000;
+        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+      }
+      _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
+      const dEl = document.getElementById('liveDownSpeed');
+      const uEl = document.getElementById('liveUpSpeed');
+      if (dEl) dEl.textContent = fmtSpeed(downBps);
+      if (uEl) uEl.textContent = fmtSpeed(upBps);
+
+      const totalBps = downBps + upBps;
+      const d = new Date();
+      const keys = {
+        hour: d.toISOString().slice(0, 13),
+        day: d.toISOString().slice(0, 10),
+        month: d.toISOString().slice(0, 7)
+      };
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      ['hour', 'day', 'month'].forEach(k => {
+        if (!store[k] || store[k].key !== keys[k]) {
+          store[k] = { key: keys[k], bps: totalBps };
+        } else if (totalBps > store[k].bps) {
+          store[k].bps = totalBps;
+        }
+      });
+      localStorage.setItem('netpulse_peaks', JSON.stringify(store));
+      renderPeakSpeed();
+    }
+
+    refreshAll();
+      }
+    }
+
+    let _cachedLogs = [];
+
+    async function loadFullLogs() {
+      const list = document.getElementById('fullLogsList');
+      try {
+        const res = await fetch('/api/tracking-logs');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        _cachedLogs = data.logs || [];
+        renderFullLogs();
+      } catch (e) {
+        list.innerHTML = '<div class="text-rose-400">Failed to load logs.</div>';
+      }
+    }
+
+    function renderFullLogs() {
+      const list = document.getElementById('fullLogsList');
+      const dateVal = document.getElementById('logDateFilter').value;
+      const typeVal = document.getElementById('logTypeFilter').value;
+      const filtered = _cachedLogs.filter(l => {
+        if (dateVal && l.date && l.date !== dateVal) return false;
+        if (typeVal !== 'ALL' && l.status !== typeVal) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        list.innerHTML = '<div class="text-zinc-500 py-4 text-center">No logs match the selected filters.</div>';
+        return;
+      }
+      list.innerHTML = filtered.map(l => {
+        const isGood = l.status === 'Connected' || l.status === 'SERVICE_START';
+        const isErr = l.status === 'UNEXPECTED_GAP' || l.status === 'SERVICE_STOP' || l.status === 'Disconnected';
+        const badgeCls = isGood ? 'bg-lime-400/15 text-lime-400 border-lime-400/30' : (isErr ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-400/15 text-amber-400 border-amber-400/30');
+        const tsText = (l.date && l.time) ? `${l.date} · ${l.time}` : (l.ts || '');
+        return `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 p-3 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 rounded-md border font-semibold ${badgeCls}">${l.status}</span>
+            <span class="text-zinc-300">${l.reason || ''}</span>
+          </div>
+          <span class="text-zinc-500 font-mono shrink-0">${tsText}</span>
+        </div>`;
+      }).join('');
+    }
+
+    let _notifEnabled = true;
+    async function toggleNotifPanel() {
+      _notifEnabled = !_notifEnabled;
+      const btn = document.getElementById('notifToggleBtn');
+      btn.textContent = _notifEnabled ? 'Notification: ON' : 'Notification: OFF';
+      btn.className = _notifEnabled
+        ? 'px-3 py-1.5 rounded-xl bg-zinc-950 border border-lime-400/50 text-lime-400 font-semibold'
+        : 'px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 font-semibold';
+      try {
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notif_enabled: _notifEnabled })
+        });
+      } catch (e) {}
+    }
+
+    function switchMainTab(tab) {
+      const dash = document.getElementById('dashboardView');
+      const airtel = document.getElementById('airtelView');
+      const logs = document.getElementById('logsView');
+      const btnDash = document.getElementById('tabDashboard');
+      const btnAirtel = document.getElementById('tabAirtel');
+      const btnLogs = document.getElementById('tabLogs');
+      const frame = document.getElementById('airtelFrame');
+      const activeCls = 'px-3.5 py-1.5 rounded-xl bg-lime-400 text-black font-semibold';
+      const idleCls = 'px-3.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-lime-400/50 font-semibold';
+
+      btnDash.className = idleCls;
+      btnAirtel.className = idleCls;
+      btnLogs.className = idleCls;
+      dash.classList.add('hidden');
+      logs.classList.add('hidden');
+      airtel.style.position = 'fixed';
+      airtel.style.left = '-9999px';
+      airtel.style.width = '1200px';
+
+      if (tab === 'airtel') {
+        airtel.style.position = 'static';
+        airtel.style.left = '0';
+        airtel.style.width = '100%';
+        btnAirtel.className = activeCls;
+        if (!frame.src || frame.src === 'about:blank') {
+          frame.src = '/airtel-proxy/cgi-bin/indexmain.cgi';
+        }
+      } else if (tab === 'logs') {
+        logs.classList.remove('hidden');
+        btnLogs.className = activeCls;
+        loadFullLogs();
+      } else {
+        dash.classList.remove('hidden');
+        btnDash.className = activeCls;
+      }
+    }
+
+    let lastEventId = 0;
+    async function pollLiveEvents() {
+      try {
+        const res = await fetch('/api/events');
+        if (!res.ok) return;
+        const data = await res.json();
+        for (const ev of (data.events || [])) {
+          if (ev.id > lastEventId) {
+            lastEventId = ev.id;
+            const icon = ev.type === 'connect' ? '🟢' : '🔴';
+            const verb = ev.type === 'connect' ? 'connected to Wi-Fi' : 'disconnected from Wi-Fi';
+            showToast(`${icon} ${ev.name} ${verb}`);
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function toggleTrackingLogs() {
+      const dd = document.getElementById('trackingLogDropdown');
+      const list = document.getElementById('trackingLogList');
+      dd.classList.toggle('hidden');
+      if (dd.classList.contains('hidden')) return;
+      try {
+        const res = await fetch('/api/tracking-logs');
+        const data = await res.json();
+        const logs = data.logs || [];
+        if (!logs.length) {
+          list.innerHTML = '<div class="text-zinc-500">No connection events logged yet.</div>';
+          return;
+        }
+        list.innerHTML = logs.map(l => {
+          const badge = l.status === 'Connected' ? 'text-lime-400' : 'text-amber-400';
+          return `<div class="border-b border-zinc-800/80 pb-1.5"><div class="flex justify-between"><span class="font-semibold ${badge}">${l.status}</span><span class="text-zinc-500">${l.ts}</span></div><div class="text-zinc-400">${l.reason}</div></div>`;
+        }).join('');
+      } catch (e) {
+        list.innerHTML = '<div class="text-zinc-500">Tracking logs available on OPPO collector.</div>';
+      }
+    }
+
+    let histYear = new Date().getFullYear();
+    let histMonth = new Date().getMonth();
+    let histDay = new Date().getDate();
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
+    function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
+    function selectHistDay(d) {
+      histDay = d;
+      renderHistoryCalendar();
+      const el = document.getElementById('histSelectedSummary');
+      const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      const isToday = key === new Date().toISOString().slice(0,10);
+      const todayEl = document.getElementById('kpiTotal');
+      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+    }
+
+    function renderHistoryCalendar() {
+      document.querySelectorAll('.hist-yr').forEach(b => {
+        const active = parseInt(b.textContent) === histYear;
+        b.className = active ? 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'hist-yr px-2.5 py-1 rounded-lg text-xs border border-zinc-800 bg-zinc-950 text-zinc-400';
+      });
+      const mp = document.getElementById('histMonthPills');
+      if (mp) {
+        mp.innerHTML = MONTHS.map((m, i) => `<button onclick="selectHistMonth(${i})" class="px-2 py-1 rounded-lg text-xs border ${i===histMonth ? 'border-lime-400/50 bg-lime-400/15 text-lime-400 font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-400'}">${m}</button>`).join('');
+      }
+      const dg = document.getElementById('histDayGrid');
+      if (dg) {
+        const daysInMonth = new Date(histYear, histMonth + 1, 0).getDate();
+        let html = '';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const active = d === histDay;
+          html += `<button onclick="selectHistDay(${d})" class="py-1.5 rounded-lg text-xs border ${active ? 'border-lime-400 bg-lime-400/20 text-lime-300 font-bold' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700'}">${d}</button>`;
+        }
+        dg.innerHTML = html;
+      }
+    }
+    renderHistoryCalendar();
+
+    function openDashSection(secId) {
+      const homeIds = ['dashLiveStrip', 'dashCommandGrid'];
+      const kpiSec = document.getElementById('kpiRx')?.closest('section');
+      const tfSec = document.querySelector('.range-btn')?.closest('section');
+      document.querySelectorAll('.dash-subpage').forEach(el => el.classList.add('hidden'));
+      if (secId) {
+        homeIds.forEach(id => document.getElementById(id)?.classList.add('hidden'));
+        if (kpiSec) kpiSec.classList.add('hidden');
+        if (tfSec) tfSec.classList.add('hidden');
+        document.getElementById(secId)?.classList.remove('hidden');
+      } else {
+        homeIds.forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+        if (kpiSec) kpiSec.classList.remove('hidden');
+        if (tfSec) tfSec.classList.remove('hidden');
+      }
+    }
+
+    let _peakMode = 'hour';
+    let _prevTrafficSample = null;
+    function fmtSpeed(bps) {
+      if (!bps || bps < 0) return '0.0 KB/s';
+      const kbps = bps / 1024;
+      if (kbps >= 1024) return (kbps / 1024).toFixed(2) + ' MB/s';
+      return kbps.toFixed(1) + ' KB/s';
+    }
+    function setPeakMode(mode) {
+      _peakMode = mode;
+      document.querySelectorAll('.peak-btn').forEach(b => {
+        const active = b.dataset.peak === mode;
+        b.className = active
+          ? 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-lime-400 text-black font-semibold'
+          : 'peak-btn px-1.5 py-0.5 rounded text-[10px] bg-zinc-900 text-zinc-400 border border-zinc-800';
+      });
+      renderPeakSpeed();
+    }
+    function renderPeakSpeed() {
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      const val = (store[_peakMode] && store[_peakMode].bps) ? store[_peakMode].bps : 0;
+      const el = document.getElementById('peakSpeedVal');
+      if (el) el.textContent = fmtSpeed(val);
+    }
+    function updateLiveAndPeakSpeeds(rxBytes, txBytes) {
+      const now = Date.now();
+      let downBps = 0, upBps = 0;
+      if (_prevTrafficSample && now > _prevTrafficSample.ts) {
+        const dt = (now - _prevTrafficSample.ts) / 1000;
+        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+      }
+      _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
+      const dEl = document.getElementById('liveDownSpeed');
+      const uEl = document.getElementById('liveUpSpeed');
+      if (dEl) dEl.textContent = fmtSpeed(downBps);
+      if (uEl) uEl.textContent = fmtSpeed(upBps);
+
+      const totalBps = downBps + upBps;
+      const d = new Date();
+      const keys = {
+        hour: d.toISOString().slice(0, 13),
+        day: d.toISOString().slice(0, 10),
+        month: d.toISOString().slice(0, 7)
+      };
+      const store = JSON.parse(localStorage.getItem('netpulse_peaks') || '{}');
+      ['hour', 'day', 'month'].forEach(k => {
+        if (!store[k] || store[k].key !== keys[k]) {
+          store[k] = { key: keys[k], bps: totalBps };
+        } else if (totalBps > store[k].bps) {
+          store[k].bps = totalBps;
+        }
+      });
+      localStorage.setItem('netpulse_peaks', JSON.stringify(store));
+      renderPeakSpeed();
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 15000);
+    setInterval(pollLiveEvents, 3000);
+  </script>
+  </div>
+</body>
+</html>
