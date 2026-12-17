@@ -172,10 +172,15 @@
           <div class="text-sm font-semibold text-zinc-100">Usage History</div>
           <div class="text-xs text-zinc-400 mt-0.5">Daily calendar lookup</div>
         </button>
-        <button onclick="openDashSection('secGuest')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition col-span-2 md:col-span-1">
+        <button onclick="openDashSection('secGuest')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
           <div class="text-lg mb-1">🔑</div>
           <div class="text-sm font-semibold text-zinc-100">Guest Management</div>
           <div class="text-xs text-zinc-400 mt-0.5">Guest Wi-Fi &amp; quotas</div>
+        </button>
+        <button onclick="if(window.AndroidBridge&&window.AndroidBridge.enterDimLock){window.AndroidBridge.enterDimLock();}else{showToast('24/7 Dim Lock is for the Android phone app');}" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">🌙</div>
+          <div class="text-sm font-semibold text-zinc-100">24/7 Dim Lock</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Keep server alive, 1% screen</div>
         </button>
       </div>
     </section>
@@ -497,8 +502,8 @@
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
       const uEl = document.getElementById('liveUpSpeed');
-      if (dEl) dEl.textContent = fmtSpeed(downBps);
-      if (uEl) uEl.textContent = fmtSpeed(upBps);
+      if (downBps > 0 && dEl) dEl.textContent = fmtSpeed(downBps);
+      if (upBps > 0 && uEl) uEl.textContent = fmtSpeed(upBps);
 
       const totalBps = downBps + upBps;
       const d = new Date();
@@ -630,8 +635,8 @@
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
       const uEl = document.getElementById('liveUpSpeed');
-      if (dEl) dEl.textContent = fmtSpeed(downBps);
-      if (uEl) uEl.textContent = fmtSpeed(upBps);
+      if (downBps > 0 && dEl) dEl.textContent = fmtSpeed(downBps);
+      if (upBps > 0 && uEl) uEl.textContent = fmtSpeed(upBps);
 
       const totalBps = downBps + upBps;
       const d = new Date();
@@ -1122,8 +1127,8 @@
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
       const uEl = document.getElementById('liveUpSpeed');
-      if (dEl) dEl.textContent = fmtSpeed(downBps);
-      if (uEl) uEl.textContent = fmtSpeed(upBps);
+      if (downBps > 0 && dEl) dEl.textContent = fmtSpeed(downBps);
+      if (upBps > 0 && uEl) uEl.textContent = fmtSpeed(upBps);
 
       const totalBps = downBps + upBps;
       const d = new Date();
@@ -1247,12 +1252,21 @@
     }
 
     let lastEventId = 0;
+    let _eventsInitialized = false;
     async function pollLiveEvents() {
       try {
         const res = await fetch('/api/events');
         if (!res.ok) return;
         const data = await res.json();
-        for (const ev of (data.events || [])) {
+        const events = data.events || [];
+        if (!_eventsInitialized) {
+          for (const ev of events) {
+            if (ev.id > lastEventId) lastEventId = ev.id;
+          }
+          _eventsInitialized = true;
+          return;
+        }
+        for (const ev of events) {
           if (ev.id > lastEventId) {
             lastEventId = ev.id;
             const icon = ev.type === 'connect' ? '🟢' : '🔴';
@@ -1377,8 +1391,8 @@
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
       const uEl = document.getElementById('liveUpSpeed');
-      if (dEl) dEl.textContent = fmtSpeed(downBps);
-      if (uEl) uEl.textContent = fmtSpeed(upBps);
+      if (downBps > 0 && dEl) dEl.textContent = fmtSpeed(downBps);
+      if (upBps > 0 && uEl) uEl.textContent = fmtSpeed(upBps);
 
       const totalBps = downBps + upBps;
       const d = new Date();
