@@ -177,11 +177,45 @@
           <div class="text-sm font-semibold text-zinc-100">Guest Management</div>
           <div class="text-xs text-zinc-400 mt-0.5">Guest Wi-Fi &amp; quotas</div>
         </button>
-        <button onclick="if(window.AndroidBridge&&window.AndroidBridge.enterDimLock){window.AndroidBridge.enterDimLock();}else{showToast('24/7 Dim Lock is for the Android phone app');}" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
-          <div class="text-lg mb-1">🌙</div>
-          <div class="text-sm font-semibold text-zinc-100">24/7 Dim Lock</div>
-          <div class="text-xs text-zinc-400 mt-0.5">Keep server alive, 1% screen</div>
+        <button onclick="openDashSection('secServer')" class="panel rounded-2xl p-4 text-left hover:border-lime-400/50 transition">
+          <div class="text-lg mb-1">🖥️</div>
+          <div class="text-sm font-semibold text-zinc-100">Server Management</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Status, temp &amp; controls</div>
         </button>
+      </div>
+    </section>
+
+    <!-- Server Management (Dedicated Sub-Page) -->
+    <section id="secServer" class="dash-subpage hidden panel rounded-2xl p-5 space-y-4">
+      <button onclick="openDashSection(null)" class="text-xs text-lime-400 hover:underline inline-flex items-center gap-1">← Back to Dashboard</button>
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-zinc-200">Server Management</h2>
+          <p class="text-xs text-zinc-400">24/7 Collector controls, thermal &amp; system health</p>
+        </div>
+        <span id="srvStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-lime-400/15 text-lime-300 border border-lime-400/30">ONLINE</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+          <p class="text-zinc-500">Thermal Temp</p>
+          <p id="srvTemp" class="text-base font-bold text-amber-400 mt-1">-- °C</p>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+          <p class="text-zinc-500">Battery</p>
+          <p id="srvBat" class="text-base font-bold text-lime-400 mt-1">-- %</p>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+          <p class="text-zinc-500">Ping</p>
+          <p id="srvPing" class="text-base font-bold text-zinc-100 mt-1">-- ms</p>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+          <p class="text-zinc-500">Mode</p>
+          <p class="text-base font-bold text-emerald-400 mt-1">Server</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2.5">
+        <button onclick="if(window.AndroidBridge&&window.AndroidBridge.enterDimLock){window.AndroidBridge.enterDimLock();}else{showToast('24/7 Dim Lock is for the Android phone app');}" class="px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-lime-400/50 text-xs font-semibold text-zinc-200">🌙 24/7 Dim Lock (1% Screen)</button>
+        <button onclick="refreshAll();showToast('Server stats refreshed');" class="px-4 py-2 rounded-xl bg-lime-400/15 border border-lime-400/30 text-xs font-semibold text-lime-300">↻ Refresh Stats</button>
       </div>
     </section>
 
@@ -417,15 +451,26 @@
 
     function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
     function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
-    function selectHistDay(d) {
+    async function selectHistDay(d) {
       histDay = d;
       renderHistoryCalendar();
       const el = document.getElementById('histSelectedSummary');
       const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
       const isToday = key === new Date().toISOString().slice(0,10);
       const todayEl = document.getElementById('kpiTotal');
-      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      let val = isToday && todayEl ? todayEl.textContent : 'Loading...';
       el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      if (!isToday) {
+        try {
+          const res = await fetch('/api/traffic?granularity=day');
+          if (res.ok) {
+            const data = await res.json();
+            const pt = (data.points || []).find(p => (p.ts || '').startsWith(key));
+            val = pt ? fmtBytes(pt.total_delta || ((pt.rx_delta || 0) + (pt.tx_delta || 0))) : '0 B (no data)';
+          } else { val = '0 B (no data)'; }
+        } catch (e) { val = '0 B (no data)'; }
+        el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      }
     }
 
     function renderHistoryCalendar() {
@@ -496,8 +541,12 @@
       let downBps = 0, upBps = 0;
       if (_prevTrafficSample && now > _prevTrafficSample.ts) {
         const dt = (now - _prevTrafficSample.ts) / 1000;
-        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
-        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+        if (dt >= 2) {
+          const dBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+          const uBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+          if (dBps < 50_000_000) downBps = dBps;
+          if (uBps < 50_000_000) upBps = uBps;
+        }
       }
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
@@ -550,15 +599,26 @@
 
     function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
     function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
-    function selectHistDay(d) {
+    async function selectHistDay(d) {
       histDay = d;
       renderHistoryCalendar();
       const el = document.getElementById('histSelectedSummary');
       const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
       const isToday = key === new Date().toISOString().slice(0,10);
       const todayEl = document.getElementById('kpiTotal');
-      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      let val = isToday && todayEl ? todayEl.textContent : 'Loading...';
       el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      if (!isToday) {
+        try {
+          const res = await fetch('/api/traffic?granularity=day');
+          if (res.ok) {
+            const data = await res.json();
+            const pt = (data.points || []).find(p => (p.ts || '').startsWith(key));
+            val = pt ? fmtBytes(pt.total_delta || ((pt.rx_delta || 0) + (pt.tx_delta || 0))) : '0 B (no data)';
+          } else { val = '0 B (no data)'; }
+        } catch (e) { val = '0 B (no data)'; }
+        el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      }
     }
 
     function renderHistoryCalendar() {
@@ -629,8 +689,12 @@
       let downBps = 0, upBps = 0;
       if (_prevTrafficSample && now > _prevTrafficSample.ts) {
         const dt = (now - _prevTrafficSample.ts) / 1000;
-        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
-        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+        if (dt >= 2) {
+          const dBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+          const uBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+          if (dBps < 50_000_000) downBps = dBps;
+          if (uBps < 50_000_000) upBps = uBps;
+        }
       }
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
@@ -925,6 +989,17 @@
       document.getElementById('kpiTotal').textContent = fmtBytes(u.rx_bytes + u.tx_bytes);
       document.getElementById('kpiDevices').textContent = `${ov.devices_total} (${ov.devices_personal} personal)`;
       if (ov.usage.today) updateLiveAndPeakSpeeds(ov.usage.today.rx_bytes || 0, ov.usage.today.tx_bytes || 0);
+      const sb = document.getElementById('srvStatusBadge');
+      if (sb) {
+        sb.textContent = ov.is_capturing ? 'ONLINE' : 'PAUSED';
+        sb.className = ov.is_capturing ? 'px-2.5 py-1 rounded-full text-xs font-semibold bg-lime-400/15 text-lime-300 border border-lime-400/30' : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30';
+      }
+      const sBat = document.getElementById('srvBat');
+      if (sBat && ov.battery_pct != null) sBat.textContent = ov.battery_pct + ' %';
+      const sPing = document.getElementById('srvPing');
+      if (sPing && ov.latency && ov.latency.ping_ms != null) sPing.textContent = Math.round(ov.latency.ping_ms) + ' ms';
+      const sTemp = document.getElementById('srvTemp');
+      if (sTemp && ov.temp_c != null) sTemp.textContent = ov.temp_c.toFixed(1) + ' °C';
 
       const labels = ts.points.map(p => p.ts);
       const rxData = ts.points.map(p => +(p.rx_delta / (1024 * 1024)).toFixed(3));
@@ -1042,15 +1117,26 @@
 
     function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
     function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
-    function selectHistDay(d) {
+    async function selectHistDay(d) {
       histDay = d;
       renderHistoryCalendar();
       const el = document.getElementById('histSelectedSummary');
       const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
       const isToday = key === new Date().toISOString().slice(0,10);
       const todayEl = document.getElementById('kpiTotal');
-      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      let val = isToday && todayEl ? todayEl.textContent : 'Loading...';
       el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      if (!isToday) {
+        try {
+          const res = await fetch('/api/traffic?granularity=day');
+          if (res.ok) {
+            const data = await res.json();
+            const pt = (data.points || []).find(p => (p.ts || '').startsWith(key));
+            val = pt ? fmtBytes(pt.total_delta || ((pt.rx_delta || 0) + (pt.tx_delta || 0))) : '0 B (no data)';
+          } else { val = '0 B (no data)'; }
+        } catch (e) { val = '0 B (no data)'; }
+        el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      }
     }
 
     function renderHistoryCalendar() {
@@ -1121,8 +1207,12 @@
       let downBps = 0, upBps = 0;
       if (_prevTrafficSample && now > _prevTrafficSample.ts) {
         const dt = (now - _prevTrafficSample.ts) / 1000;
-        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
-        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+        if (dt >= 2) {
+          const dBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+          const uBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+          if (dBps < 50_000_000) downBps = dBps;
+          if (uBps < 50_000_000) upBps = uBps;
+        }
       }
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
@@ -1306,15 +1396,26 @@
 
     function selectHistYear(y) { histYear = y; renderHistoryCalendar(); }
     function selectHistMonth(m) { histMonth = m; renderHistoryCalendar(); }
-    function selectHistDay(d) {
+    async function selectHistDay(d) {
       histDay = d;
       renderHistoryCalendar();
       const el = document.getElementById('histSelectedSummary');
       const key = `${histYear}-${String(histMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
       const isToday = key === new Date().toISOString().slice(0,10);
       const todayEl = document.getElementById('kpiTotal');
-      const val = isToday && todayEl ? todayEl.textContent : '0 B (no data)';
+      let val = isToday && todayEl ? todayEl.textContent : 'Loading...';
       el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      if (!isToday) {
+        try {
+          const res = await fetch('/api/traffic?granularity=day');
+          if (res.ok) {
+            const data = await res.json();
+            const pt = (data.points || []).find(p => (p.ts || '').startsWith(key));
+            val = pt ? fmtBytes(pt.total_delta || ((pt.rx_delta || 0) + (pt.tx_delta || 0))) : '0 B (no data)';
+          } else { val = '0 B (no data)'; }
+        } catch (e) { val = '0 B (no data)'; }
+        el.innerHTML = `<span>${d} ${MONTHS[histMonth]} ${histYear}</span><span class="text-lime-400 font-semibold">${val}</span>`;
+      }
     }
 
     function renderHistoryCalendar() {
@@ -1385,8 +1486,12 @@
       let downBps = 0, upBps = 0;
       if (_prevTrafficSample && now > _prevTrafficSample.ts) {
         const dt = (now - _prevTrafficSample.ts) / 1000;
-        downBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
-        upBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+        if (dt >= 2) {
+          const dBps = Math.max(0, (rxBytes - _prevTrafficSample.rx) / dt);
+          const uBps = Math.max(0, (txBytes - _prevTrafficSample.tx) / dt);
+          if (dBps < 50_000_000) downBps = dBps;
+          if (uBps < 50_000_000) upBps = uBps;
+        }
       }
       _prevTrafficSample = { rx: rxBytes, tx: txBytes, ts: now };
       const dEl = document.getElementById('liveDownSpeed');
